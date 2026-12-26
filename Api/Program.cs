@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -69,6 +70,12 @@ builder.Services.AddScoped<IValidator<VehicleDTO>, VehicleDtoValidator>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Frota API",
+        Version = "v1",
+        Description = "API de gestão de veículos e administradores, com autenticação JWT e papéis Admin/Editor."
+    });
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
@@ -166,10 +173,19 @@ app.MapAuthEndpoints();
 app.MapAdministradoresEndpoints();
 app.MapVeiculosEndpoints();
 
+// Vitrine da API somente em Development: Scalar sobre o documento OpenAPI
+// gerado pelo Swashbuckle (substitui o Swagger UI).
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.UseSwaggerUI();
+    app.MapScalarApiReference(options =>
+    {
+        options
+            .WithTitle("Frota API")
+            .WithTheme(ScalarTheme.BluePlanet)
+            .WithOpenApiRoutePattern("../swagger/{documentName}/swagger.json");
+        options.ShowDeveloperTools = DeveloperToolsVisibility.Never;
+    });
 }
 
 app.UseAuthentication();

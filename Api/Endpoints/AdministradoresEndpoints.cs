@@ -35,7 +35,10 @@ namespace FrotaApi.Endpoints
                     TamanhoPagina = resultado.TamanhoPagina,
                     Total = resultado.Total
                 });
-            });
+            })
+            .WithSummary("Listar administradores (somente Admin)")
+            .Produces<PaginaResultado<AdministratorDTO>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
 
             grupo.MapGet("/{id:int}", async (
                 int id,
@@ -46,7 +49,10 @@ namespace FrotaApi.Endpoints
                 return administrator is null
                     ? Problemas.NaoEncontrado("Administrador não encontrado.")
                     : Results.Ok(ParaDto(administrator));
-            });
+            })
+            .WithSummary("Consultar administrador por id (somente Admin)")
+            .Produces<AdministratorDTO>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
             grupo.MapPost("/", async (
                 [FromBody] AdministratorCreateDTO dto,
@@ -74,7 +80,11 @@ namespace FrotaApi.Endpoints
                 }
 
                 return Results.Created($"/administradores/{administrator.Id}", ParaDto(administrator));
-            });
+            })
+            .WithSummary("Criar administrador (somente Admin)")
+            .Produces<AdministratorDTO>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
             return app;
         }

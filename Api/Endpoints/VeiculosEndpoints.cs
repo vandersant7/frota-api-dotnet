@@ -35,7 +35,10 @@ namespace FrotaApi.Endpoints
                     TamanhoPagina = resultado.TamanhoPagina,
                     Total = resultado.Total
                 });
-            });
+            })
+            .WithSummary("Listar veículos com busca sem acento e paginação")
+            .Produces<PaginaResultado<VeiculoDTO>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
 
             grupo.MapGet("/{id:int}", async (
                 int id,
@@ -46,7 +49,10 @@ namespace FrotaApi.Endpoints
                 return vehicle is null
                     ? Problemas.NaoEncontrado("Veículo não encontrado.")
                     : Results.Ok(ParaDto(vehicle));
-            });
+            })
+            .WithSummary("Consultar veículo por id")
+            .Produces<VeiculoDTO>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
             grupo.MapPost("/", async (
                 [FromBody] VehicleDTO dto,
@@ -67,7 +73,11 @@ namespace FrotaApi.Endpoints
                 {
                     return Problemas.Conflito(ex.Message);
                 }
-            }).RequireAuthorization("Admin");
+            }).RequireAuthorization("Admin")
+            .WithSummary("Cadastrar veículo com placa única (somente Admin)")
+            .Produces<VeiculoDTO>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
             grupo.MapPut("/{id:int}", async (
                 int id,
@@ -93,7 +103,12 @@ namespace FrotaApi.Endpoints
                 {
                     return Problemas.Conflito(ex.Message);
                 }
-            }).RequireAuthorization("AdminOuEditor");
+            }).RequireAuthorization("AdminOuEditor")
+            .WithSummary("Atualizar veículo (Admin ou Editor)")
+            .Produces<VeiculoDTO>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
             grupo.MapDelete("/{id:int}", async (
                 int id,
@@ -109,7 +124,10 @@ namespace FrotaApi.Endpoints
                 {
                     return Problemas.NaoEncontrado(ex.Message);
                 }
-            }).RequireAuthorization("Admin");
+            }).RequireAuthorization("Admin")
+            .WithSummary("Excluir veículo (somente Admin)")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
             return app;
         }

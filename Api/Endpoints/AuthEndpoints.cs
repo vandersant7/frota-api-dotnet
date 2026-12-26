@@ -34,7 +34,11 @@ namespace FrotaApi.Endpoints
                 });
             })
             .AllowAnonymous()
-            .WithTags("Autenticação");
+            .WithTags("Autenticação")
+            .WithSummary("Login de administrador (retorna JWT de 30 minutos)")
+            .Produces<AdmLoggedInDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized);
 
             return app;
         }

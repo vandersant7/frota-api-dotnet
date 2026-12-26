@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+# Senhas deste workflow são descartáveis e só existem dentro do job:
+# o PostgreSQL é um serviço efêmero do runner, sem nenhum dado real.
+env:
+  POSTGRES_PASSWORD: senha-descartavel-do-ci
+  FROTA_TEST_ADMIN_CONNECTION: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=senha-descartavel-do-ci
+
+jobs:
+  build-e-testes:
+    name: Build e testes (PostgreSQL real)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: senha-descartavel-do-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restaurar
+        run: dotnet restore FrotaApi.sln
+
+      - name: Verificar formatação
+        run: dotnet format FrotaApi.sln --verify-no-changes --no-restore
+
+      - name: Build (Release, sem warnings)
+        run: dotnet build FrotaApi.sln -c Release --no-restore -warnaserror
+
+      - name: Pacotes vulneráveis
+        run: |
+          dotnet list FrotaApi.sln package --vulnerable --include-transitive | tee /tmp/vulneraveis.txt
+          if grep -qi "has the following vulnerable" /tmp/vulneraveis.txt; then
+            echo "Pacotes vulneráveis encontrados."
+            exit 1
+          fi
+
+      # A suíte cria um banco descartável por classe de teste, aplica as
+      # migrations reais e roda contra o PostgreSQL do serviço acima:
+      # índices únicos e busca traduzida para SQL são provados aqui.
+      - name: Testes contra PostgreSQL real
+        run: dotnet test FrotaApi.sln -c Release --no-build
+
+  docker:
+    name: Docker Compose (smoke)
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: senha-descartavel-do-ci
+      JWT_KEY: chave-descartavel-do-ci-com-mais-de-32-caracteres
+      SEED_ADMIN_EMAIL: admin@ci.local
+      SEED_ADMIN_PASSWORD: senha-descartavel-do-admin-ci
+      API_PORT: "8080"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Subir API e banco do zero
+        run: docker compose up --build -d
+
+      - name: Esperar /health responder ok
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:8080/health; then
+              echo
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "A API não ficou saudável a tempo."
+          docker compose logs
+          exit 1
+
+      - name: Login com o administrador de seed
+        run: |
+          resposta=$(curl -fs -X POST http://localhost:8080/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{"email":"admin@ci.local","senha":"senha-descartavel-do-admin-ci"}')
+          echo "$resposta" | grep -q '"token"'
+
+      - name: Derrubar o ambiente
+        if: always()
+        run: docker compose down -v

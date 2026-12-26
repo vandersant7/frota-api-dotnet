@@ -1,6 +1,6 @@
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
+using FrotaApi.Domain.DTOs.Enuns;
 
-namespace AutoTrackMinimalApi.Domain.ModelViews
+namespace FrotaApi.Domain.ModelViews
 {
     public record AdmLoggedInDto
     {

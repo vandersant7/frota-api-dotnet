@@ -1,10 +1,9 @@
+using FrotaApi.Domain.DTOs.Enuns;
+using FrotaApi.Domain.Entity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion; // Adicione esta diretiva
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
-using AutoTrackMinimalApi.Domain.Entity;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
-
-namespace AutoTrackMinimalApi.Infrastructure.Database
+namespace FrotaApi.Infrastructure.Database
 {
     public class AppDbContext : DbContext
     {
@@ -12,28 +11,25 @@ namespace AutoTrackMinimalApi.Infrastructure.Database
         {
         }
 
-        
+        public DbSet<Administrator> Administrators => Set<Administrator>();
+        public DbSet<Vehicle> Vehicles => Set<Vehicle>();
 
         protected override void OnModelCreating(ModelBuilder mb)
         {
+            mb.Entity<Administrator>(entity =>
+            {
+                entity.Property(a => a.Profile)
+                    .HasConversion(new EnumToStringConverter<Profile>())
+                    .HasMaxLength(20);
+                entity.HasIndex(a => a.Email).IsUnique();
+            });
 
-            mb.Entity<Administrator>()
-            .Property(a => a.Profile)
-            .HasConversion(new EnumToStringConverter<Profile>());
-
-            mb.Entity<Administrator>()
-            .HasData(
-                new Administrator
-                {
-                    Id = 1,
-                    Email = "admin@teste.com",
-                    Password = "12345678",
-                    Profile = Profile.Admin
-                }
-           );
+            mb.Entity<Vehicle>(entity =>
+            {
+                entity.HasIndex(v => v.Placa).IsUnique();
+                entity.HasIndex(v => v.NomeBusca);
+                entity.HasIndex(v => v.ModeloBusca);
+            });
         }
-        public DbSet<Administrator>? Administrators { get; set; } = default;
-        public DbSet<Vehicle>? Vehicles { get; set; } = default;
-
     }
 }

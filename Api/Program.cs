@@ -1,27 +1,40 @@
-using AutoTrackMinimalApi.Domain.DTOs;
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
-using AutoTrackMinimalApi.Domain.Entity;
-using AutoTrackMinimalApi.Domain.Interfaces;
-using AutoTrackMinimalApi.Domain.ModelViews;
-using AutoTrackMinimalApi.Domain.Services;
-using AutoTrackMinimalApi.Infrastructure.Database;
-using AutoTrackMinimalApi.Infrastructure.Interfaces;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
 using System.Text;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using Microsoft.OpenApi.Models;
-using Microsoft.AspNetCore.Authorization;
+using FluentValidation;
+using FrotaApi.Domain.DTOs;
+using FrotaApi.Domain.DTOs.Enuns;
+using FrotaApi.Domain.Entity;
+using FrotaApi.Domain.Interfaces;
+using FrotaApi.Domain.ModelViews;
+using FrotaApi.Domain.Services;
+using FrotaApi.Domain.Validators;
+using FrotaApi.Endpoints;
+using FrotaApi.Infrastructure.Auth;
+using FrotaApi.Infrastructure.Database;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
+using Scalar.AspNetCore;
 
-#region Builder
 var builder = WebApplication.CreateBuilder(args);
 
-var key = builder.Configuration.GetSection("Jwt").GetValue<string>("Key") ?? "";
-if (string.IsNullOrEmpty(key) || key.Length < 16)
-    key = "iRrGbPHhuGdoaPBBy1UvBv1nHgVRX9vHzvEP3ux+boM=";
+// Segredos somente por configuração/ambiente (user-secrets, variáveis de
+// ambiente ou cofre). Sem chave configurada a aplicação não sobe: não existe
+// chave de reserva no código.
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
+{
+    throw new InvalidOperationException(
+        "Configuração obrigatória ausente: defina Jwt:Key com pelo menos 32 caracteres " +
+        "(ex.: variável de ambiente Jwt__Key ou user-secrets).");
+}
+var jwtOptions = new JwtOptions(
+    jwtKey,
+    builder.Configuration["Jwt:Issuer"] ?? "frota-api",
+    builder.Configuration["Jwt:Audience"] ?? "frota-api-clientes");
+builder.Services.AddSingleton(jwtOptions);
+builder.Services.AddScoped<JwtTokenService>();
 
 builder.Services.AddAuthentication(option =>
 {
@@ -33,18 +46,36 @@ builder.Services.AddAuthentication(option =>
     option.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateLifetime = true,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
-        ValidateIssuer = false,
-        ValidateAudience = false
+        ValidateIssuer = true,
+        ValidIssuer = jwtOptions.Issuer,
+        ValidateAudience = true,
+        ValidAudience = jwtOptions.Audience,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.Key))
     };
 });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("Admin", policy => policy.RequireRole(nameof(Profile.Admin)));
+    options.AddPolicy("AdminOuEditor", policy =>
+        policy.RequireRole(nameof(Profile.Admin), nameof(Profile.Editor)));
+});
+builder.Services.AddProblemDetails();
+builder.Services.AddScoped<IPasswordHasher<Administrator>, PasswordHasher<Administrator>>();
 builder.Services.AddScoped<IAdministratorServices, AdministratorServices>();
 builder.Services.AddScoped<IVehiclesServices, VehiclesServices>();
+builder.Services.AddScoped<IValidator<LoginDto>, LoginDtoValidator>();
+builder.Services.AddScoped<IValidator<AdministratorCreateDTO>, AdministratorCreateDtoValidator>();
+builder.Services.AddScoped<IValidator<VehicleDTO>, VehicleDtoValidator>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Frota API",
+        Version = "v1",
+        Description = "API de gestão de veículos e administradores, com autenticação JWT e papéis Admin/Editor."
+    });
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
@@ -55,245 +86,111 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Insira seu token JWT aqui"
     });
 
-    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
     {
-        {
-            new OpenApiSecurityScheme
-            {
-                Reference = new OpenApiReference
-                {
-                    Type = ReferenceType.SecurityScheme,
-                    Id = "Bearer"
-                }
-            },
-            new string[]{}
-        }
+        { new OpenApiSecuritySchemeReference("Bearer", document), new List<string>() }
     });
 });
 
-// Banco de dados
-if (builder.Environment.IsEnvironment("Testing"))
+// Banco de dados: PostgreSQL quando há connection string (inclusive nos
+// testes de integração do CI, contra banco real); EF InMemory somente no
+// ambiente Testing sem connection string (testes locais).
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+var usaPostgreSql = !string.IsNullOrWhiteSpace(connectionString);
+if (usaPostgreSql)
 {
-    var inMemoryDbName = builder.Configuration.GetSection("InMemoryDatabase").GetValue<string>("Name") ?? "TestDb";
+    builder.Services.AddDbContext<AppDbContext>(options =>
+        options.UseNpgsql(connectionString));
+}
+else if (builder.Environment.IsEnvironment("Testing"))
+{
+    var inMemoryDbName = builder.Configuration["InMemoryDatabase:Name"] ?? "TestDb";
     builder.Services.AddDbContext<AppDbContext>(options =>
         options.UseInMemoryDatabase(inMemoryDbName));
 }
 else
 {
-    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-    builder.Services.AddDbContext<AppDbContext>(options =>
-        options.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString)));
+    throw new InvalidOperationException(
+        "Configuração obrigatória ausente: defina ConnectionStrings:DefaultConnection " +
+        "(ex.: variável de ambiente ConnectionStrings__DefaultConnection).");
 }
 
 var app = builder.Build();
-#endregion
 
-#region Home
-app.MapGet("/", () => Results.Json(new Home())).AllowAnonymous().WithTags("Home");
-#endregion
-
-#region Administrator
-string TokenGenerator(Administrator administrator)
+// Migrations na subida somente quando explicitamente habilitado
+// (Database__ApplyMigrationsOnStartup=true, como no Docker Compose de
+// demonstração). Fora disso, aplicar migrations é passo manual e consciente.
+if (usaPostgreSql &&
+    builder.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
 {
-    var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key));
-    var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
-
-    var claims = new List<Claim>
-    {
-        new Claim("Email", administrator.Email ?? string.Empty),
-        new Claim("Profile", administrator.Profile.ToString()),
-        new Claim(ClaimTypes.Role, administrator.Profile.ToString())
-    };
-
-    var token = new JwtSecurityToken(
-        claims: claims,
-        expires: DateTime.Now.AddMinutes(30),
-        signingCredentials: credentials
-    );
-
-    return new JwtSecurityTokenHandler().WriteToken(token);
+    using var migrationScope = app.Services.CreateScope();
+    var migrationDb = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await migrationDb.Database.MigrateAsync();
 }
 
-app.MapPost("administrator/login", ([FromBody] LoginDto loginDto, IAdministratorServices administratorServices) =>
+// Seed de desenvolvimento: somente em Development e somente com e-mail e
+// senha vindos da configuração (Seed__AdminEmail / Seed__AdminPassword).
+if (app.Environment.IsDevelopment())
 {
-    var adm = administratorServices.Login(loginDto);
-
-    if (adm is not null)
+    var seedEmail = builder.Configuration["Seed:AdminEmail"];
+    var seedPassword = builder.Configuration["Seed:AdminPassword"];
+    if (!string.IsNullOrWhiteSpace(seedEmail) && !string.IsNullOrEmpty(seedPassword))
     {
-        var token = TokenGenerator(adm);
-        return Results.Ok(new AdmLoggedInDto
+        using var scope = app.Services.CreateScope();
+        var services = scope.ServiceProvider.GetRequiredService<IAdministratorServices>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var normalized = AdministratorServices.NormalizeEmail(seedEmail);
+        if (!await db.Administrators.AnyAsync(a => a.Email == normalized))
         {
-            Email = adm.Email ?? string.Empty,
-            Profile = adm.Profile,
-            Token = token
-        });
+            await services.RegisterAsync(
+                new Administrator { Email = normalized, Profile = Profile.Admin },
+                seedPassword);
+        }
     }
-    return Results.Unauthorized();
-})
-.AllowAnonymous()
-.WithTags("Administrator");
-
-app.MapGet("/administrators", ([FromQuery] int? page, IAdministratorServices administratorServices) =>
-{
-    var admins = administratorServices.GetAllAdmins(page)
-        .Select(admin => new AdministratorDTO
-        {
-            Id = admin.Id,
-            Email = admin.Email ?? string.Empty,
-            Profile = admin.Profile
-        }).ToList();
-
-    return Results.Ok(admins);
-})
-.RequireAuthorization(new AuthorizeAttribute { Roles = "Admin" })
-.WithTags("Administrator");
-
-app.MapGet("/administrator/{id}", ([FromRoute] int id, IAdministratorServices administratorServices) =>
-{
-    var administrator = administratorServices.GetAdminById(id);
-    if (administrator is null)
-        return Results.NotFound();
-
-    var result = new AdministratorDTO
-    {
-        Email = administrator.Email ?? string.Empty,
-        Profile = administrator.Profile
-    };
-
-    return Results.Ok(result);
-})
-.RequireAuthorization(new AuthorizeAttribute { Roles = "Admin" })
-.WithTags("Administrator");
-
-app.MapPost("/administrator", ([FromBody] AdministratorCreateDTO administratorDto, IAdministratorServices administratorServices) =>
-{
-    var validators = new ErrosValidatorsMessage();
-
-    if (string.IsNullOrEmpty(administratorDto.Email))
-        validators.Messages.Add("Email nao pode ser vazio");
-
-    if (string.IsNullOrEmpty(administratorDto.Password))
-        validators.Messages.Add("Senha nao pode ser vazia");
-
-    if (administratorDto.Profile == null)
-        validators.Messages.Add("Perfil nao pode ser vazio");
-
-    if (validators.Messages.Count > 0)
-        return Results.BadRequest(validators);
-
-    var administrator = new Administrator
-    {
-        Email = administratorDto.Email,
-        Password = administratorDto.Password,
-        Profile = administratorDto.Profile ?? Profile.Editor
-    };
-
-    administratorServices.Register(administrator);
-
-    var result = new AdministratorDTO
-    {
-        Email = administrator.Email,
-        Profile = administrator.Profile
-    };
-
-    return Results.Created($"/administrator/{administrator.Id}", result);
-})
-.RequireAuthorization(new AuthorizeAttribute { Roles = "Admin" })
-.WithTags("Administrator");
-#endregion
-
-#region Vehicle
-ErrosValidatorsMessage validatorDTO(VehicleDTO vehicleDto)
-{
-    var validators = new ErrosValidatorsMessage();
-
-    if (string.IsNullOrEmpty(vehicleDto.Name))
-        validators.Messages.Add("Nome não pode ser vazio");
-
-    if (string.IsNullOrEmpty(vehicleDto.Model))
-        validators.Messages.Add("Modelo não pode ser vazio");
-
-    if (vehicleDto.YearFabrication < 1950)
-        validators.Messages.Add("Veículo muito antigo para ser cadastrado");
-
-    if (vehicleDto.YearFabrication > DateTime.Now.Year)
-        validators.Messages.Add("Ano não pode ser maior que o ano atual");
-
-    return validators;
 }
 
-app.MapPost("/veiculos", ([FromBody] VehicleDTO vehicleDto, IVehiclesServices vehiclesServices) =>
-{
-    var validators = validatorDTO(vehicleDto);
-    if (validators.Messages.Count > 0)
-        return Results.BadRequest(validators);
+app.UseExceptionHandler();
+app.UseStatusCodePages();
 
-    var vehicle = new Vehicle()
+app.MapGet("/", () => Results.Json(new Home())).AllowAnonymous().WithTags("Home");
+
+// Saúde da aplicação e do banco, sem vazar detalhes internos.
+app.MapGet("/health", async (AppDbContext db, CancellationToken cancellationToken) =>
+{
+    try
     {
-        Name = vehicleDto.Name,
-        Model = vehicleDto.Model,
-        YearFabrication = vehicleDto.YearFabrication
-    };
+        var bancoOk = await db.Database.CanConnectAsync(cancellationToken);
+        return bancoOk
+            ? Results.Ok(new { status = "ok" })
+            : Results.Json(new { status = "unhealthy" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch (Exception)
+    {
+        return Results.Json(new { status = "unhealthy" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).AllowAnonymous().WithTags("Home");
+app.MapAuthEndpoints();
+app.MapAdministradoresEndpoints();
+app.MapVeiculosEndpoints();
 
-    vehiclesServices.AddVehicle(vehicle);
-
-    return Results.Created($"/veiculos/{vehicle.Id}", vehicle);
-})
-.RequireAuthorization(new AuthorizeAttribute { Roles = "Admin" })
-.WithTags("Vehicles");
-
-app.MapGet("/veiculos", ([FromQuery] int? page, IVehiclesServices vehiclesServices) =>
+// Vitrine da API somente em Development: Scalar sobre o documento OpenAPI
+// gerado pelo Swashbuckle (substitui o Swagger UI).
+if (app.Environment.IsDevelopment())
 {
-    var vehicles = vehiclesServices.GetAllVehicles(page);
-    return Results.Ok(vehicles);
-}).RequireAuthorization().WithTags("Vehicles");
-
-app.MapGet("/veiculos/{id}", ([FromRoute] int id, IVehiclesServices vehiclesServices) =>
-{
-    var vehicle = vehiclesServices.GetVehicleById(id);
-    if (vehicle is null) return Results.NotFound();
-
-    return Results.Ok(vehicle);
-}).RequireAuthorization().WithTags("Vehicles");
-
-app.MapPut("/veiculos/{id}", ([FromRoute] int id, [FromBody] VehicleDTO vehicleDto, IVehiclesServices vehiclesServices) =>
-{
-    var vehicle = vehiclesServices.GetVehicleById(id);
-    if (vehicle is null) return Results.NotFound();
-
-    var validators = validatorDTO(vehicleDto);
-    if (validators.Messages.Count > 0)
-        return Results.BadRequest(validators);
-
-    vehicle.Name = vehicleDto.Name;
-    vehicle.Model = vehicleDto.Model;
-    vehicle.YearFabrication = vehicleDto.YearFabrication;
-
-    vehiclesServices.UpdateVehicle(vehicle);
-    return Results.Ok(vehicle);
-}).RequireAuthorization(new AuthorizeAttribute { Roles = "Admin, Editor" })
-.WithTags("Vehicles");
-
-app.MapDelete("/veiculos/{id}", ([FromRoute] int id, IVehiclesServices vehiclesServices) =>
-{
-    var vehicle = vehiclesServices.GetVehicleById(id);
-    if (vehicle is null) return Results.NotFound();
-
-    vehiclesServices.DeleteVehicle(vehicle);
-    return Results.NoContent();
-})
-.RequireAuthorization(new AuthorizeAttribute { Roles = "Admin" })
-.WithTags("Vehicles");
-#endregion
-
-#region Application
-app.UseSwagger();
-app.UseSwaggerUI();
+    app.UseSwagger();
+    app.MapScalarApiReference(options =>
+    {
+        options
+            .WithTitle("Frota API")
+            .WithTheme(ScalarTheme.BluePlanet)
+            .WithOpenApiRoutePattern("../swagger/{documentName}/swagger.json");
+        options.ShowDeveloperTools = DeveloperToolsVisibility.Never;
+    });
+}
 
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.Run();
-#endregion
 
 public partial class Program { }

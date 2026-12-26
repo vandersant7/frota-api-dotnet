@@ -1,22 +1,18 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-using AutoTrackMinimalApi.Domain.Entity;
-using Microsoft.AspNetCore.Mvc.RazorPages;
+using FrotaApi.Domain.DTOs;
+using FrotaApi.Domain.Entity;
 
-namespace AutoTrackMinimalApi.Domain.Interfaces
+namespace FrotaApi.Domain.Interfaces
 {
     public interface IVehiclesServices
     {
-        List<Vehicle> GetAllVehicles(int? page = 1, string? name = null, string? model = null);
+        Task<PaginaResultado<Vehicle>> ListarAsync(string? busca, int pagina, int tamanhoPagina, CancellationToken cancellationToken = default);
 
-        Vehicle? GetVehicleById(int id);
+        Task<Vehicle?> GetVehicleByIdAsync(int id, CancellationToken cancellationToken = default);
 
-        void AddVehicle(Vehicle vehicle);
+        Task<Vehicle> AddVehicleAsync(VehicleDTO dto, CancellationToken cancellationToken = default);
 
-        void UpdateVehicle(Vehicle vehicle);
+        Task<Vehicle> UpdateVehicleAsync(int id, VehicleDTO dto, CancellationToken cancellationToken = default);
 
-        void DeleteVehicle(Vehicle vehicle);
+        Task DeleteVehicleAsync(int id, CancellationToken cancellationToken = default);
     }
 }

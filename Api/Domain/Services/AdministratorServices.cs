@@ -1,61 +1,103 @@
-using AutoTrackMinimalApi.Domain.DTOs;
-using AutoTrackMinimalApi.Domain.Entity;
-using AutoTrackMinimalApi.Infrastructure.Database;
-using AutoTrackMinimalApi.Infrastructure.Interfaces;
+using FrotaApi.Domain.DTOs;
+using FrotaApi.Domain.Entity;
+using FrotaApi.Domain.Exceptions;
+using FrotaApi.Domain.Interfaces;
+using FrotaApi.Infrastructure.Database;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
-namespace AutoTrackMinimalApi.Domain.Services
+namespace FrotaApi.Domain.Services
 {
     public class AdministratorServices : IAdministratorServices
     {
         private readonly AppDbContext _context;
+        private readonly IPasswordHasher<Administrator> _passwordHasher;
 
-        public AdministratorServices(AppDbContext context)
+        public AdministratorServices(AppDbContext context, IPasswordHasher<Administrator> passwordHasher)
         {
             _context = context;
+            _passwordHasher = passwordHasher;
         }
 
-        public Administrator? GetAdminById(int id)
+        public async Task<Administrator?> GetAdminByIdAsync(int id, CancellationToken cancellationToken = default)
         {
-            
-            return _context.Administrators?.Where(v => v.Id == id).FirstOrDefault();
+            return await _context.Administrators
+                .AsNoTracking()
+                .FirstOrDefaultAsync(v => v.Id == id, cancellationToken);
         }
 
-        public List<Administrator> GetAllAdmins(int? page)
+        public async Task<PaginaResultado<Administrator>> GetAllAdminsAsync(
+            int pagina, int tamanhoPagina, CancellationToken cancellationToken = default)
         {
-            
-            if (_context.Administrators is null)
-                return new List<Administrator>();
+            var query = _context.Administrators.AsNoTracking().OrderBy(a => a.Id);
+            var total = await query.CountAsync(cancellationToken);
+            var itens = await query
+                .Skip((pagina - 1) * tamanhoPagina)
+                .Take(tamanhoPagina)
+                .ToListAsync(cancellationToken);
 
-            var query = _context.Administrators.AsQueryable();
-            int itensPerPage = 10;
-
-            if (page != null)
+            return new PaginaResultado<Administrator>
             {
-                query = query.Skip(((int)page - 1) * itensPerPage).Take(itensPerPage);
-            }
-
-            return query.ToList();
+                Itens = itens,
+                Pagina = pagina,
+                TamanhoPagina = tamanhoPagina,
+                Total = total
+            };
         }
 
-        public Administrator? Login(LoginDto loginDto)
+        public async Task<Administrator?> LoginAsync(LoginDto loginDto, CancellationToken cancellationToken = default)
         {
-            
-            if (_context.Administrators is null) return null;
+            if (string.IsNullOrWhiteSpace(loginDto.Email) || string.IsNullOrEmpty(loginDto.Senha))
+                return null;
 
-            var admin = _context.Administrators
-                .Where(a => a.Email == loginDto.Email && a.Password == loginDto.Senha)
-                .FirstOrDefault();
+            var email = NormalizeEmail(loginDto.Email);
+            var admin = await _context.Administrators
+                .FirstOrDefaultAsync(a => a.Email == email, cancellationToken);
+            if (admin is null)
+                return null;
+
+            var result = _passwordHasher.VerifyHashedPassword(admin, admin.PasswordHash, loginDto.Senha);
+            if (result == PasswordVerificationResult.Failed)
+                return null;
+
+            if (result == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                admin.PasswordHash = _passwordHasher.HashPassword(admin, loginDto.Senha);
+                await _context.SaveChangesAsync(cancellationToken);
+            }
 
             return admin;
         }
 
-        public Administrator? Register(Administrator administrator)
+        public async Task<Administrator> RegisterAsync(
+            Administrator administrator, string password, CancellationToken cancellationToken = default)
         {
-            
-            _context.Administrators?.Add(administrator);
-            _context.SaveChanges();
+            if (string.IsNullOrWhiteSpace(administrator.Email))
+                throw new ArgumentException("E-mail não pode ser vazio.", nameof(administrator));
+            if (string.IsNullOrEmpty(password) || password.Length < 8)
+                throw new ArgumentException("Senha deve ter no mínimo 8 caracteres.", nameof(password));
+
+            administrator.Email = NormalizeEmail(administrator.Email);
+
+            if (await _context.Administrators.AnyAsync(a => a.Email == administrator.Email, cancellationToken))
+                throw new ConflitoException("Já existe um administrador com este e-mail.");
+
+            administrator.PasswordHash = _passwordHasher.HashPassword(administrator, password);
+            _context.Administrators.Add(administrator);
+
+            try
+            {
+                await _context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                // Índice único de e-mail: corrida entre a checagem e a gravação.
+                throw new ConflitoException("Já existe um administrador com este e-mail.");
+            }
 
             return administrator;
         }
+
+        public static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
     }
 }

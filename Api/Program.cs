@@ -85,8 +85,17 @@ builder.Services.AddSwaggerGen(options =>
     });
 });
 
-// Banco de dados: PostgreSQL fora dos testes; EF InMemory no ambiente Testing.
-if (builder.Environment.IsEnvironment("Testing"))
+// Banco de dados: PostgreSQL quando há connection string (inclusive nos
+// testes de integração do CI, contra banco real); EF InMemory somente no
+// ambiente Testing sem connection string (testes locais).
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+var usaPostgreSql = !string.IsNullOrWhiteSpace(connectionString);
+if (usaPostgreSql)
+{
+    builder.Services.AddDbContext<AppDbContext>(options =>
+        options.UseNpgsql(connectionString));
+}
+else if (builder.Environment.IsEnvironment("Testing"))
 {
     var inMemoryDbName = builder.Configuration["InMemoryDatabase:Name"] ?? "TestDb";
     builder.Services.AddDbContext<AppDbContext>(options =>
@@ -94,18 +103,23 @@ if (builder.Environment.IsEnvironment("Testing"))
 }
 else
 {
-    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-    if (string.IsNullOrWhiteSpace(connectionString))
-    {
-        throw new InvalidOperationException(
-            "Configuração obrigatória ausente: defina ConnectionStrings:DefaultConnection " +
-            "(ex.: variável de ambiente ConnectionStrings__DefaultConnection).");
-    }
-    builder.Services.AddDbContext<AppDbContext>(options =>
-        options.UseNpgsql(connectionString));
+    throw new InvalidOperationException(
+        "Configuração obrigatória ausente: defina ConnectionStrings:DefaultConnection " +
+        "(ex.: variável de ambiente ConnectionStrings__DefaultConnection).");
 }
 
 var app = builder.Build();
+
+// Migrations na subida somente quando explicitamente habilitado
+// (Database__ApplyMigrationsOnStartup=true, como no Docker Compose de
+// demonstração). Fora disso, aplicar migrations é passo manual e consciente.
+if (usaPostgreSql &&
+    builder.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
+{
+    using var migrationScope = app.Services.CreateScope();
+    var migrationDb = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await migrationDb.Database.MigrateAsync();
+}
 
 // Seed de desenvolvimento: somente em Development e somente com e-mail e
 // senha vindos da configuração (Seed__AdminEmail / Seed__AdminPassword).
@@ -132,6 +146,22 @@ app.UseExceptionHandler();
 app.UseStatusCodePages();
 
 app.MapGet("/", () => Results.Json(new Home())).AllowAnonymous().WithTags("Home");
+
+// Saúde da aplicação e do banco, sem vazar detalhes internos.
+app.MapGet("/health", async (AppDbContext db, CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var bancoOk = await db.Database.CanConnectAsync(cancellationToken);
+        return bancoOk
+            ? Results.Ok(new { status = "ok" })
+            : Results.Json(new { status = "unhealthy" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch (Exception)
+    {
+        return Results.Json(new { status = "unhealthy" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).AllowAnonymous().WithTags("Home");
 app.MapAuthEndpoints();
 app.MapAdministradoresEndpoints();
 app.MapVeiculosEndpoints();

@@ -7,7 +7,8 @@ com autenticação JWT, papéis Admin/Editor, Entity Framework Core e PostgreSQL
 > MySQL por PostgreSQL, removeu segredos do repositório e passou a guardar
 > senhas somente como hash. A Etapa 2 (organização e contrato) trouxe rotas
 > em pt-BR, placa única do veículo, busca sem acento, paginação com total e
-> erros em ProblemDetails. As migrations antigas do MySQL foram substituídas
+> erros em ProblemDetails. A Etapa 3 trouxe `/health`, Dockerfile, Compose
+completo e CI com PostgreSQL real. As migrations antigas do MySQL foram substituídas
 > por migrations novas para PostgreSQL (banco novo, sem migração de dados).
 
 ## Tecnologias
@@ -19,7 +20,20 @@ com autenticação JWT, papéis Admin/Editor, Entity Framework Core e PostgreSQL
 - Swagger (somente em Development)
 - MSTest
 
-## Como rodar localmente
+## Como rodar com Docker Compose (API + banco)
+
+```bash
+cp .env.example .env   # defina POSTGRES_PASSWORD, JWT_KEY e, se quiser, o seed
+docker compose up --build
+```
+
+A API sobe em `http://localhost:8080` (Swagger em `/swagger`, saúde em
+`/health`), aplica as migrations na subida e cria o administrador de seed
+somente se `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` estiverem no `.env`.
+É o modo de demonstração local (ambiente Development); fora da sua máquina,
+use Production e aplique migrations como passo consciente.
+
+## Como rodar localmente sem Docker na API
 
 Pré-requisitos: .NET 10 SDK e Docker (para o PostgreSQL).
 
@@ -76,5 +90,8 @@ diferencia acento nem caixa. Listagens respondem
 dotnet test
 ```
 
-Os testes usam EF Core InMemory; a migration do PostgreSQL é gerada e
-conferida, mas não é aplicada pela suíte de testes.
+Localmente os testes usam EF Core InMemory. No CI (GitHub Actions), a
+mesma suíte roda contra PostgreSQL 17 real — um banco descartável por
+classe de teste, com as migrations aplicadas — provando índices únicos e
+a busca traduzida para SQL; há ainda um job que sobe o Docker Compose do
+zero e confere `/health` e o login do administrador de seed.

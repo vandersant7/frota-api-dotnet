@@ -1,5 +1,9 @@
-# Banco de dados local da Frota API (a aplicação roda fora do Docker nesta etapa).
-# Copie .env.example para .env e defina uma senha local antes de subir.
+# Frota API completa para demonstração local: API + PostgreSQL 17.
+# Copie .env.example para .env e defina os valores antes de subir:
+#   docker compose up --build
+# A API aplica as migrations na subida (flag explícita abaixo) e cria o
+# administrador de seed somente se SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD
+# estiverem definidos no .env — nunca há senha padrão.
 services:
   db:
     image: postgres:17
@@ -17,6 +21,25 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    build: .
+    container_name: frota-api
+    environment:
+      # Development nesta demonstração local: habilita Swagger e o seed
+      # opcional. Para qualquer uso além da máquina local, troque para
+      # Production e aplique migrations como passo consciente.
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:-frota_api};Username=${POSTGRES_USER:-frota};Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
+      Jwt__Key: ${JWT_KEY:?Defina JWT_KEY com pelo menos 32 caracteres no arquivo .env}
+      Database__ApplyMigrationsOnStartup: "true"
+      Seed__AdminEmail: ${SEED_ADMIN_EMAIL:-}
+      Seed__AdminPassword: ${SEED_ADMIN_PASSWORD:-}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   frota-api-db-data:

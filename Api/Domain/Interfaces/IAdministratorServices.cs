@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using AutoTrackMinimalApi.Domain.DTOs;
 using AutoTrackMinimalApi.Domain.Entity;
 
@@ -11,7 +7,8 @@ namespace AutoTrackMinimalApi.Infrastructure.Interfaces
     {
         Administrator? Login(LoginDto loginDto);
 
-        Administrator? Register(Administrator administrator);
+        // Recebe a senha em texto puro apenas para gerar o hash; ela nunca é persistida.
+        Administrator Register(Administrator administrator, string password);
 
         List<Administrator> GetAllAdmins(int? page);
 

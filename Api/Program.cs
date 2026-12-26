@@ -1,3 +1,6 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 using AutoTrackMinimalApi.Domain.DTOs;
 using AutoTrackMinimalApi.Domain.DTOs.Enuns;
 using AutoTrackMinimalApi.Domain.Entity;
@@ -6,22 +9,29 @@ using AutoTrackMinimalApi.Domain.ModelViews;
 using AutoTrackMinimalApi.Domain.Services;
 using AutoTrackMinimalApi.Infrastructure.Database;
 using AutoTrackMinimalApi.Infrastructure.Interfaces;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
-using System.Text;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using Microsoft.OpenApi.Models;
-using Microsoft.AspNetCore.Authorization;
+using Microsoft.OpenApi;
 
 #region Builder
 var builder = WebApplication.CreateBuilder(args);
 
-var key = builder.Configuration.GetSection("Jwt").GetValue<string>("Key") ?? "";
-if (string.IsNullOrEmpty(key) || key.Length < 16)
-    key = "iRrGbPHhuGdoaPBBy1UvBv1nHgVRX9vHzvEP3ux+boM=";
+// Segredos somente por configuração/ambiente (user-secrets, variáveis de
+// ambiente ou cofre). Sem chave configurada a aplicação não sobe: não existe
+// chave de reserva no código.
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
+{
+    throw new InvalidOperationException(
+        "Configuração obrigatória ausente: defina Jwt:Key com pelo menos 32 caracteres " +
+        "(ex.: variável de ambiente Jwt__Key ou user-secrets).");
+}
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "frota-api";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "frota-api-clientes";
 
 builder.Services.AddAuthentication(option =>
 {
@@ -33,13 +43,16 @@ builder.Services.AddAuthentication(option =>
     option.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateLifetime = true,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
-        ValidateIssuer = false,
-        ValidateAudience = false
+        ValidateIssuer = true,
+        ValidIssuer = jwtIssuer,
+        ValidateAudience = true,
+        ValidAudience = jwtAudience,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
     };
 });
 
 builder.Services.AddAuthorization();
+builder.Services.AddScoped<IPasswordHasher<Administrator>, PasswordHasher<Administrator>>();
 builder.Services.AddScoped<IAdministratorServices, AdministratorServices>();
 builder.Services.AddScoped<IVehiclesServices, VehiclesServices>();
 builder.Services.AddEndpointsApiExplorer();
@@ -55,37 +68,56 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Insira seu token JWT aqui"
     });
 
-    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
     {
-        {
-            new OpenApiSecurityScheme
-            {
-                Reference = new OpenApiReference
-                {
-                    Type = ReferenceType.SecurityScheme,
-                    Id = "Bearer"
-                }
-            },
-            new string[]{}
-        }
+        { new OpenApiSecuritySchemeReference("Bearer", document), new List<string>() }
     });
 });
 
-// Banco de dados
+// Banco de dados: PostgreSQL fora dos testes; EF InMemory no ambiente Testing.
 if (builder.Environment.IsEnvironment("Testing"))
 {
-    var inMemoryDbName = builder.Configuration.GetSection("InMemoryDatabase").GetValue<string>("Name") ?? "TestDb";
+    var inMemoryDbName = builder.Configuration["InMemoryDatabase:Name"] ?? "TestDb";
     builder.Services.AddDbContext<AppDbContext>(options =>
         options.UseInMemoryDatabase(inMemoryDbName));
 }
 else
 {
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        throw new InvalidOperationException(
+            "Configuração obrigatória ausente: defina ConnectionStrings:DefaultConnection " +
+            "(ex.: variável de ambiente ConnectionStrings__DefaultConnection).");
+    }
     builder.Services.AddDbContext<AppDbContext>(options =>
-        options.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString)));
+        options.UseNpgsql(connectionString));
 }
 
 var app = builder.Build();
+#endregion
+
+#region Seed de desenvolvimento
+// Somente em Development e somente com e-mail e senha vindos da configuração
+// (Seed__AdminEmail / Seed__AdminPassword). Sem valores padrão no código.
+if (app.Environment.IsDevelopment())
+{
+    var seedEmail = builder.Configuration["Seed:AdminEmail"];
+    var seedPassword = builder.Configuration["Seed:AdminPassword"];
+    if (!string.IsNullOrWhiteSpace(seedEmail) && !string.IsNullOrEmpty(seedPassword))
+    {
+        using var scope = app.Services.CreateScope();
+        var services = scope.ServiceProvider.GetRequiredService<IAdministratorServices>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var normalized = AdministratorServices.NormalizeEmail(seedEmail);
+        if (!db.Administrators.Any(a => a.Email == normalized))
+        {
+            services.Register(
+                new Administrator { Email = normalized, Profile = Profile.Admin },
+                seedPassword);
+        }
+    }
+}
 #endregion
 
 #region Home
@@ -95,19 +127,21 @@ app.MapGet("/", () => Results.Json(new Home())).AllowAnonymous().WithTags("Home"
 #region Administrator
 string TokenGenerator(Administrator administrator)
 {
-    var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key));
+    var securityKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
     var credentials = new SigningCredentials(securityKey, SecurityAlgorithms.HmacSha256);
 
     var claims = new List<Claim>
     {
-        new Claim("Email", administrator.Email ?? string.Empty),
+        new Claim("Email", administrator.Email),
         new Claim("Profile", administrator.Profile.ToString()),
         new Claim(ClaimTypes.Role, administrator.Profile.ToString())
     };
 
     var token = new JwtSecurityToken(
+        issuer: jwtIssuer,
+        audience: jwtAudience,
         claims: claims,
-        expires: DateTime.Now.AddMinutes(30),
+        expires: DateTime.UtcNow.AddMinutes(30),
         signingCredentials: credentials
     );
 
@@ -120,12 +154,11 @@ app.MapPost("administrator/login", ([FromBody] LoginDto loginDto, IAdministrator
 
     if (adm is not null)
     {
-        var token = TokenGenerator(adm);
         return Results.Ok(new AdmLoggedInDto
         {
-            Email = adm.Email ?? string.Empty,
+            Email = adm.Email,
             Profile = adm.Profile,
-            Token = token
+            Token = TokenGenerator(adm)
         });
     }
     return Results.Unauthorized();
@@ -139,7 +172,7 @@ app.MapGet("/administrators", ([FromQuery] int? page, IAdministratorServices adm
         .Select(admin => new AdministratorDTO
         {
             Id = admin.Id,
-            Email = admin.Email ?? string.Empty,
+            Email = admin.Email,
             Profile = admin.Profile
         }).ToList();
 
@@ -156,7 +189,8 @@ app.MapGet("/administrator/{id}", ([FromRoute] int id, IAdministratorServices ad
 
     var result = new AdministratorDTO
     {
-        Email = administrator.Email ?? string.Empty,
+        Id = administrator.Id,
+        Email = administrator.Email,
         Profile = administrator.Profile
     };
 
@@ -169,14 +203,14 @@ app.MapPost("/administrator", ([FromBody] AdministratorCreateDTO administratorDt
 {
     var validators = new ErrosValidatorsMessage();
 
-    if (string.IsNullOrEmpty(administratorDto.Email))
-        validators.Messages.Add("Email nao pode ser vazio");
+    if (string.IsNullOrWhiteSpace(administratorDto.Email))
+        validators.Messages.Add("E-mail não pode ser vazio");
 
-    if (string.IsNullOrEmpty(administratorDto.Password))
-        validators.Messages.Add("Senha nao pode ser vazia");
+    if (string.IsNullOrEmpty(administratorDto.Password) || administratorDto.Password.Length < 8)
+        validators.Messages.Add("Senha deve ter no mínimo 8 caracteres");
 
     if (administratorDto.Profile == null)
-        validators.Messages.Add("Perfil nao pode ser vazio");
+        validators.Messages.Add("Perfil não pode ser vazio");
 
     if (validators.Messages.Count > 0)
         return Results.BadRequest(validators);
@@ -184,14 +218,21 @@ app.MapPost("/administrator", ([FromBody] AdministratorCreateDTO administratorDt
     var administrator = new Administrator
     {
         Email = administratorDto.Email,
-        Password = administratorDto.Password,
         Profile = administratorDto.Profile ?? Profile.Editor
     };
 
-    administratorServices.Register(administrator);
+    try
+    {
+        administratorServices.Register(administrator, administratorDto.Password);
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Conflict(new ErrosValidatorsMessage { Messages = { ex.Message } });
+    }
 
     var result = new AdministratorDTO
     {
+        Id = administrator.Id,
         Email = administrator.Email,
         Profile = administrator.Profile
     };
@@ -203,14 +244,14 @@ app.MapPost("/administrator", ([FromBody] AdministratorCreateDTO administratorDt
 #endregion
 
 #region Vehicle
-ErrosValidatorsMessage validatorDTO(VehicleDTO vehicleDto)
+ErrosValidatorsMessage ValidatorDTO(VehicleDTO vehicleDto)
 {
     var validators = new ErrosValidatorsMessage();
 
-    if (string.IsNullOrEmpty(vehicleDto.Name))
+    if (string.IsNullOrWhiteSpace(vehicleDto.Name))
         validators.Messages.Add("Nome não pode ser vazio");
 
-    if (string.IsNullOrEmpty(vehicleDto.Model))
+    if (string.IsNullOrWhiteSpace(vehicleDto.Model))
         validators.Messages.Add("Modelo não pode ser vazio");
 
     if (vehicleDto.YearFabrication < 1950)
@@ -224,14 +265,14 @@ ErrosValidatorsMessage validatorDTO(VehicleDTO vehicleDto)
 
 app.MapPost("/veiculos", ([FromBody] VehicleDTO vehicleDto, IVehiclesServices vehiclesServices) =>
 {
-    var validators = validatorDTO(vehicleDto);
+    var validators = ValidatorDTO(vehicleDto);
     if (validators.Messages.Count > 0)
         return Results.BadRequest(validators);
 
-    var vehicle = new Vehicle()
+    var vehicle = new Vehicle
     {
-        Name = vehicleDto.Name,
-        Model = vehicleDto.Model,
+        Name = vehicleDto.Name!,
+        Model = vehicleDto.Model!,
         YearFabrication = vehicleDto.YearFabrication
     };
 
@@ -261,12 +302,12 @@ app.MapPut("/veiculos/{id}", ([FromRoute] int id, [FromBody] VehicleDTO vehicleD
     var vehicle = vehiclesServices.GetVehicleById(id);
     if (vehicle is null) return Results.NotFound();
 
-    var validators = validatorDTO(vehicleDto);
+    var validators = ValidatorDTO(vehicleDto);
     if (validators.Messages.Count > 0)
         return Results.BadRequest(validators);
 
-    vehicle.Name = vehicleDto.Name;
-    vehicle.Model = vehicleDto.Model;
+    vehicle.Name = vehicleDto.Name!;
+    vehicle.Model = vehicleDto.Model!;
     vehicle.YearFabrication = vehicleDto.YearFabrication;
 
     vehiclesServices.UpdateVehicle(vehicle);
@@ -287,8 +328,11 @@ app.MapDelete("/veiculos/{id}", ([FromRoute] int id, IVehiclesServices vehiclesS
 #endregion
 
 #region Application
-app.UseSwagger();
-app.UseSwaggerUI();
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 app.UseAuthentication();
 app.UseAuthorization();

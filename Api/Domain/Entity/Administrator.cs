@@ -1,9 +1,5 @@
-using System;
-using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Linq;
-using System.Threading.Tasks;
 using AutoTrackMinimalApi.Domain.DTOs.Enuns;
 
 namespace AutoTrackMinimalApi.Domain.Entity
@@ -12,13 +8,15 @@ namespace AutoTrackMinimalApi.Domain.Entity
     {
         [Key]
         [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
-        public int Id { get; set; } = default;
+        public int Id { get; set; }
 
         [Required]
-        public string? Email { get; set; } = default;
+        [MaxLength(255)]
+        public string Email { get; set; } = string.Empty;
 
+        // Somente o hash da senha (PasswordHasher), nunca a senha em texto puro.
         [Required]
-        public string? Password { get; set; } = default;
+        public string PasswordHash { get; set; } = string.Empty;
 
         [Required]
         public Profile Profile { get; set; }

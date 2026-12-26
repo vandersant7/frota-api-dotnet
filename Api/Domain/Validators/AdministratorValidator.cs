@@ -1,5 +1,4 @@
 using AutoTrackMinimalApi.Domain.Entity;
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
 using FluentValidation;
 
 namespace AutoTrackMinimalApi.Domain.Validators
@@ -9,16 +8,14 @@ namespace AutoTrackMinimalApi.Domain.Validators
         public AdministratorValidator()
         {
             RuleFor(admin => admin.Email)
-                .NotEmpty().WithMessage("Email não pode ser vazio")
-                .NotNull().WithMessage("Email nao pode ser nulo")
-                .EmailAddress().WithMessage("Email inválido")
+                .NotEmpty().WithMessage("E-mail não pode ser vazio")
+                .EmailAddress().WithMessage("E-mail inválido")
                 .MaximumLength(255).WithMessage("Tamanho de caracteres excedido");
 
-            RuleFor(admin => admin.Password)
-                .NotEmpty().WithMessage("Senha nao pode ser vazia")
-                .NotNull().WithMessage("Senha nao pode ser nula")
-                .MinimumLength(8).WithMessage("Senha deve ter no mínimo 8 caracteres")
-                .MaximumLength(50).WithMessage("Senha deve ter no máximo 50 caracteres");
+            // A entidade guarda somente o hash; o tamanho da senha em texto puro
+            // é validado na entrada (DTO/serviço), não aqui.
+            RuleFor(admin => admin.PasswordHash)
+                .NotEmpty().WithMessage("Hash de senha não pode ser vazio");
 
             RuleFor(admin => admin.Profile)
                 .IsInEnum().WithMessage("Perfil inválido");

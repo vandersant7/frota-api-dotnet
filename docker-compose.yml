@@ -1,0 +1,22 @@
+# Banco de dados local da Frota API (a aplicação roda fora do Docker nesta etapa).
+# Copie .env.example para .env e defina uma senha local antes de subir.
+services:
+  db:
+    image: postgres:17
+    container_name: frota-api-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-frota_api}
+      POSTGRES_USER: ${POSTGRES_USER:-frota}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - frota-api-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-frota} -d $${POSTGRES_DB:-frota_api}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  frota-api-db-data:

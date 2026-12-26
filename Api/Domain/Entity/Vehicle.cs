@@ -1,9 +1,5 @@
-using System;
-using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Linq;
-using System.Threading.Tasks;
 
 namespace AutoTrackMinimalApi.Domain.Entity
 {
@@ -14,10 +10,12 @@ namespace AutoTrackMinimalApi.Domain.Entity
         public int Id { get; set; }
 
         [Required]
-        public string? Name { get; set; }
+        [MaxLength(150)]
+        public string Name { get; set; } = string.Empty;
 
         [Required]
-        public string? Model { get; set; }
+        [MaxLength(50)]
+        public string Model { get; set; } = string.Empty;
 
         [Required]
         public int YearFabrication { get; set; }

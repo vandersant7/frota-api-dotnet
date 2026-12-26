@@ -1,15 +1,16 @@
+using AutoTrackMinimalApi.Domain.DTOs;
+using AutoTrackMinimalApi.Domain.DTOs.Enuns;
 using AutoTrackMinimalApi.Domain.Entity;
 using AutoTrackMinimalApi.Domain.Services;
 using AutoTrackMinimalApi.Infrastructure.Database;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
 
 namespace Test.Domain.Services
 {
     [TestClass]
     public class AdministratorServiceTest
     {
-        // Updated method to create an InMemory test database context 
         private AppDbContext CreateDbContext()
         {
             var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -18,77 +19,114 @@ namespace Test.Domain.Services
             return new AppDbContext(options);
         }
 
+        private AdministratorServices CreateService(AppDbContext context) =>
+            new AdministratorServices(context, new PasswordHasher<Administrator>());
+
         [TestMethod]
         public void TestGetAdministrator()
         {
-            // Arrange
             var context = CreateDbContext();
-            var service = new AdministratorServices(context);
-            var admin = new Administrator
+            var service = CreateService(context);
+            service.Register(new Administrator
             {
-                Id = 1,
                 Email = "admin@getadmin.com",
-                Password = "password",
                 Profile = Profile.Admin
-            };
-            service.Register(admin);
+            }, "SenhaForte1");
 
-            // Act
             var result = service.GetAllAdmins(1);
 
-            // Assert
-            Assert.IsNotNull(result);
+            Assert.HasCount(1, result);
             Assert.AreEqual("admin@getadmin.com", result.First().Email);
         }
 
         [TestMethod]
         public void TestGetAllAdministrator()
         {
-            // Arrange
             var context = CreateDbContext();
-            var service = new AdministratorServices(context);
+            var service = CreateService(context);
             service.Register(new Administrator
             {
-                Id = 1,
                 Email = "admin1@test.com",
-                Password = "pwd1",
                 Profile = Profile.Admin
-            });
+            }, "SenhaForte1");
             service.Register(new Administrator
             {
-                Id = 2,
                 Email = "admin2@test.com",
-                Password = "pwd2",
                 Profile = Profile.Admin
-            });
+            }, "SenhaForte1");
 
-            // Act
             var admins = service.GetAllAdmins(0);
 
-            // Assert
             Assert.HasCount(2, admins);
         }
 
         [TestMethod]
-        public void TestSaveAdministrator()
+        public void Registro_NaoGravaSenhaEmTextoPuro()
         {
-            // Arrange
-            var admin = new Administrator
-            {
-                Id = 1,
-                Email = "admin2@teste.com",
-                Password = "12345678",
-                Profile = Profile.Admin
-            };
             var context = CreateDbContext();
-            var service = new AdministratorServices(context);
+            var service = CreateService(context);
 
-            // Act
-            service.Register(admin);
+            var admin = service.Register(new Administrator
+            {
+                Email = "admin2@teste.com",
+                Profile = Profile.Admin
+            }, "SenhaForte1");
 
-            // Assert
+            Assert.AreNotEqual("SenhaForte1", admin.PasswordHash);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(admin.PasswordHash));
             Assert.HasCount(1, service.GetAllAdmins(0));
         }
-        
+
+        [TestMethod]
+        public void Login_ComSenhaCorreta_RetornaAdministrador()
+        {
+            var context = CreateDbContext();
+            var service = CreateService(context);
+            service.Register(new Administrator
+            {
+                Email = "login@test.com",
+                Profile = Profile.Editor
+            }, "SenhaForte1");
+
+            var result = service.Login(new LoginDto { Email = "login@test.com", Senha = "SenhaForte1" });
+
+            Assert.IsNotNull(result);
+            Assert.AreEqual("login@test.com", result.Email);
+        }
+
+        [TestMethod]
+        public void Login_ComSenhaErrada_Falha()
+        {
+            var context = CreateDbContext();
+            var service = CreateService(context);
+            service.Register(new Administrator
+            {
+                Email = "login@test.com",
+                Profile = Profile.Editor
+            }, "SenhaForte1");
+
+            var result = service.Login(new LoginDto { Email = "login@test.com", Senha = "SenhaErrada1" });
+
+            Assert.IsNull(result);
+        }
+
+        [TestMethod]
+        public void Registro_ComEmailDuplicado_EhRecusado()
+        {
+            var context = CreateDbContext();
+            var service = CreateService(context);
+            service.Register(new Administrator
+            {
+                Email = "dup@test.com",
+                Profile = Profile.Admin
+            }, "SenhaForte1");
+
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+                service.Register(new Administrator
+                {
+                    Email = " DUP@test.com ",
+                    Profile = Profile.Editor
+                }, "OutraSenha1"));
+        }
     }
 }

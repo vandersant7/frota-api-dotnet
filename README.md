@@ -1,203 +1,66 @@
-# AutoTrack Minimal API - Veículos com Autenticação JWT
+# Frota API (.NET)
 
-Este projeto é uma **Minimal API** desenvolvida com **ASP.NET Core**, que permite realizar a autenticação de administradores via **JWT (JSON Web Token)** e a gestão de veículos (Cadastro, Atualização, Deleção e Consulta).
+API de gestão de veículos e administradores em **ASP.NET Core Minimal APIs (.NET 10)**,
+com autenticação JWT, papéis Admin/Editor, Entity Framework Core e PostgreSQL.
 
-## Funcionalidades
+> Projeto em evolução por etapas. A Etapa 1 (fundação e segurança) trocou o
+> MySQL por PostgreSQL, removeu segredos do repositório e passou a guardar
+> senhas somente como hash. As migrations antigas do MySQL foram substituídas
+> por uma migration inicial nova para PostgreSQL (banco novo, sem migração de dados).
 
-* **Autenticação JWT** para administradores e usuários com roles específicas (Admin, Editor).
-* **Cadastro de veículos** com validações de dados.
-* **Consultas de veículos**, com filtros e paginação.
-* **Atualização e remoção de veículos**.
-* **Cadastro de administradores** e login com **token JWT**.
+## Tecnologias
 
----
+- .NET 10 / ASP.NET Core Minimal APIs
+- JWT Bearer com issuer e audience validados
+- EF Core + Npgsql (PostgreSQL); EF InMemory apenas nos testes
+- PasswordHasher do ASP.NET Core Identity para hash de senhas
+- Swagger (somente em Development)
+- MSTest
 
-## Tecnologias Utilizadas
+## Como rodar localmente
 
-* **ASP.NET Core 6.0** ou superior.
-* **JWT (JSON Web Token)** para autenticação.
-* **Swagger** para documentação e testes da API.
-* **Entity Framework Core** para interação com o banco de dados.
-* **MySQL/InMemoryDatabase** (conforme o ambiente de execução).
-* **AutoMapper** e **DTOs** para a transferência de dados.
+Pré-requisitos: .NET 10 SDK e Docker (para o PostgreSQL).
 
----
-
-## Como Rodar o Projeto
-
-### Pré-requisitos
-
-* **.NET 6.0** ou superior.
-* **MySQL** (se usar banco real) ou ambiente de **InMemoryDatabase** para testes.
-* **Postman** ou outra ferramenta para testar APIs REST (caso não utilize o Swagger).
-
-### Passos para rodar o projeto:
-
-1. Clone o repositório:
+1. Suba o banco:
 
    ```bash
-   git clone https://github.com/vandersant7/AutoTrackMinimalApi
-   cd AutoTrackMinimalApi
+   cp .env.example .env   # defina POSTGRES_PASSWORD no .env
+   docker compose up -d
    ```
 
-2. Instale as dependências:
+2. Configure os segredos por variáveis de ambiente (nunca no `appsettings.json`):
 
    ```bash
-   dotnet restore
+   export ConnectionStrings__DefaultConnection="Host=localhost;Port=5432;Database=frota_api;Username=frota;Password=<senha-do-.env>"
+   export Jwt__Key="<chave-com-pelo-menos-32-caracteres>"
+   # Opcional, somente em Development: cria o primeiro administrador
+   export Seed__AdminEmail="admin@exemplo.com"
+   export Seed__AdminPassword="<senha-do-admin-local>"
    ```
 
-3. Crie o banco de dados (caso não use o **InMemoryDatabase**):
-   Configure sua string de conexão no arquivo `appsettings.json`:
-
-   ```json
-   "ConnectionStrings": {
-     "DefaultConnection": "server=localhost;database=auto_track_db;user=root;password=senha"
-   }
-   ```
-
-4. Para rodar o projeto em modo de desenvolvimento, use:
+3. Aplique as migrations e rode a API:
 
    ```bash
-   dotnet run
+   dotnet tool restore
+   dotnet ef database update --project Api
+   dotnet run --project Api
    ```
 
-   Ou, se estiver usando o Visual Studio, apenas clique em "Run".
+Sem `Jwt__Key` ou sem connection string a aplicação não sobe e informa o que falta.
 
----
+## Endpoints principais
 
-## Endpoints
-
-### Autenticação de Administradores
-
-* **POST** `/administrator/login`
-
-  * Realiza o login e retorna um **JWT** para autenticação futura.
-  * Corpo da requisição:
-
-  ```json
-  {
-    "email": "admin@exemplo.com",
-    "password": "senha123"
-  }
-  ```
-
-  * Resposta:
-
-  ```json
-  {
-    "email": "admin@exemplo.com",
-    "profile": "Admin",
-    "token": "seu_token_jwt_aqui"
-  }
-  ```
-
-### Administração de Veículos
-
-* **POST** `/veiculos` - Adicionar um novo veículo.
-
-  * Requer autenticação com role `Admin`.
-  * Corpo da requisição:
-
-  ```json
-  {
-    "name": "Fusca",
-    "model": "1980",
-    "yearFabrication": 1980
-  }
-  ```
-
-* **GET** `/veiculos` - Listar todos os veículos com paginação.
-
-  * Exemplo de requisição:
-
-  ```bash
-  GET /veiculos?page=1
-  ```
-
-* **GET** `/veiculos/{id}` - Consultar um veículo pelo **ID**.
-
-* **PUT** `/veiculos/{id}` - Atualizar as informações de um veículo.
-
-  * Requer autenticação com roles `Admin` ou `Editor`.
-
-* **DELETE** `/veiculos/{id}` - Remover um veículo.
-
-  * Requer autenticação com role `Admin`.
-
-### Administração de Administradores
-
-* **GET** `/administrators` - Listar todos os administradores.
-
-  * Requer autenticação com role `Admin`.
-
-* **GET** `/administrator/{id}` - Consultar um administrador pelo **ID**.
-
-* **POST** `/administrator` - Cadastrar um novo administrador.
-
-  * Requer autenticação com role `Admin`.
-  * Corpo da requisição:
-
-  ```json
-  {
-    "email": "novoadmin@exemplo.com",
-    "password": "senha123",
-    "profile": "Admin"
-  }
-  ```
-
----
-
-## Estrutura do Projeto
-
-### 1. **Domain**
-
-* **DTOs**: Objetos de transferência de dados, como `VehicleDTO`, `AdministratorDTO`.
-* **Entities**: Definições de entidades, como `Vehicle` e `Administrator`.
-* **Interfaces**: Interfaces para serviços de administração e veículos.
-* **ModelViews**: Modelos de visualização que são usados para formar as respostas da API.
-
-### 2. **Infrastructure**
-
-* **Database**: Configuração do contexto de banco de dados (`AppDbContext`) e migrações.
-* **Services**: Implementações dos serviços que manipulam as regras de negócio, como `VehiclesServices` e `AdministratorServices`.
-
-### 3. **API**
-
-* **Endpoints**: Definição dos endpoints da API.
-* **Autenticação**: Configuração de autenticação JWT.
-
-### 4. **Swagger**
-
-* Usado para gerar a documentação da API e facilitar os testes.
-
----
+- `POST /administrator/login` — login, retorna JWT (30 minutos)
+- `GET /administrators`, `GET /administrator/{id}`, `POST /administrator` — somente Admin
+- `POST /veiculos` e `DELETE /veiculos/{id}` — somente Admin
+- `PUT /veiculos/{id}` — Admin ou Editor
+- `GET /veiculos`, `GET /veiculos/{id}` — qualquer usuário autenticado
 
 ## Testes
 
-O projeto conta com endpoints bem definidos e pode ser testado utilizando o **Swagger UI** que estará disponível no endereço `http://localhost:<PORTA>/swagger`. Você pode testar os endpoints diretamente pela interface gerada ou usar ferramentas como **Postman**.
+```bash
+dotnet test
+```
 
----
-
-## Contribuindo
-
-Se você deseja contribuir com este projeto, siga os passos abaixo:
-
-1. Faça um **fork** do repositório.
-2. Crie uma branch com suas modificações:
-
-   ```bash
-   git checkout -b feature/novas-funcionalidades
-   ```
-3. Faça as alterações necessárias e **commit**:
-
-   ```bash
-   git commit -am "Descrição das alterações"
-   ```
-4. Envie as alterações para o seu fork:
-
-   ```bash
-   git push origin feature/novas-funcionalidades
-   ```
-5. Abra um **pull request** para o repositório principal.
-
----
+Os testes usam EF Core InMemory; a migration do PostgreSQL é gerada e
+conferida, mas não é aplicada pela suíte de testes.

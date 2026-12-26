@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
-using AutoTrackMinimalApi.Domain.DTOs;
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
-using AutoTrackMinimalApi.Domain.Entity;
-using AutoTrackMinimalApi.Domain.ModelViews;
-using AutoTrackMinimalApi.Infrastructure.Database;
-using AutoTrackMinimalApi.Infrastructure.Interfaces;
+using FrotaApi.Domain.DTOs;
+using FrotaApi.Domain.DTOs.Enuns;
+using FrotaApi.Domain.Entity;
+using FrotaApi.Domain.ModelViews;
+using FrotaApi.Infrastructure.Database;
+using FrotaApi.Domain.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Test.Infrastructure.Database;
 
@@ -18,7 +18,7 @@ namespace Test.Requests
         private static HttpClient? _client;
 
         [ClassInitialize]
-        public static void ClassInit(TestContext context)
+        public static async Task ClassInit(TestContext context)
         {
             _factory = new CustomWebApplicationFactory();
             _client = _factory.CreateClient();
@@ -28,7 +28,7 @@ namespace Test.Requests
             if (!dbContext.Administrators.Any(a => a.Email == "admin@test.com"))
             {
                 var services = scope.ServiceProvider.GetRequiredService<IAdministratorServices>();
-                services.Register(new Administrator
+                await services.RegisterAsync(new Administrator
                 {
                     Email = "admin@test.com",
                     Profile = Profile.Admin
@@ -49,7 +49,7 @@ namespace Test.Requests
             Assert.IsNotNull(_client);
             var loginDto = new LoginDto { Email = "admin@test.com", Senha = "P@ssw0rd" };
 
-            var response = await _client.PostAsJsonAsync("/administrator/login", loginDto);
+            var response = await _client.PostAsJsonAsync("/auth/login", loginDto);
             response.EnsureSuccessStatusCode();
 
             var loginResult = await response.Content.ReadFromJsonAsync<AdmLoggedInDto>();
@@ -64,7 +64,7 @@ namespace Test.Requests
             Assert.IsNotNull(_client);
             var loginDto = new LoginDto { Email = "admin@test.com", Senha = "senha-errada" };
 
-            var response = await _client.PostAsJsonAsync("/administrator/login", loginDto);
+            var response = await _client.PostAsJsonAsync("/auth/login", loginDto);
 
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
         }

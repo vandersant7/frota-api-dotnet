@@ -1,5 +1,5 @@
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
-using AutoTrackMinimalApi.Domain.Entity;
+using FrotaApi.Domain.DTOs.Enuns;
+using FrotaApi.Domain.Entity;
 
 namespace Test.Domain.Entities
 {

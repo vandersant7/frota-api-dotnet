@@ -1,8 +1,8 @@
-using AutoTrackMinimalApi.Domain.DTOs;
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
-using AutoTrackMinimalApi.Domain.Entity;
-using AutoTrackMinimalApi.Domain.Services;
-using AutoTrackMinimalApi.Infrastructure.Database;
+using FrotaApi.Domain.DTOs;
+using FrotaApi.Domain.DTOs.Enuns;
+using FrotaApi.Domain.Entity;
+using FrotaApi.Domain.Services;
+using FrotaApi.Infrastructure.Database;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,50 +23,50 @@ namespace Test.Domain.Services
             new AdministratorServices(context, new PasswordHasher<Administrator>());
 
         [TestMethod]
-        public void TestGetAdministrator()
+        public async Task TestGetAdministrator()
         {
             var context = CreateDbContext();
             var service = CreateService(context);
-            service.Register(new Administrator
+            await service.RegisterAsync(new Administrator
             {
                 Email = "admin@getadmin.com",
                 Profile = Profile.Admin
             }, "SenhaForte1");
 
-            var result = service.GetAllAdmins(1);
+            var result = await service.GetAllAdminsAsync(1, 10);
 
-            Assert.HasCount(1, result);
-            Assert.AreEqual("admin@getadmin.com", result.First().Email);
+            Assert.AreEqual(1, result.Total);
+            Assert.AreEqual("admin@getadmin.com", result.Itens.First().Email);
         }
 
         [TestMethod]
-        public void TestGetAllAdministrator()
+        public async Task TestGetAllAdministrator()
         {
             var context = CreateDbContext();
             var service = CreateService(context);
-            service.Register(new Administrator
+            await service.RegisterAsync(new Administrator
             {
                 Email = "admin1@test.com",
                 Profile = Profile.Admin
             }, "SenhaForte1");
-            service.Register(new Administrator
+            await service.RegisterAsync(new Administrator
             {
                 Email = "admin2@test.com",
                 Profile = Profile.Admin
             }, "SenhaForte1");
 
-            var admins = service.GetAllAdmins(0);
+            var admins = await service.GetAllAdminsAsync(1, 10);
 
-            Assert.HasCount(2, admins);
+            Assert.AreEqual(2, admins.Total);
         }
 
         [TestMethod]
-        public void Registro_NaoGravaSenhaEmTextoPuro()
+        public async Task Registro_NaoGravaSenhaEmTextoPuro()
         {
             var context = CreateDbContext();
             var service = CreateService(context);
 
-            var admin = service.Register(new Administrator
+            var admin = await service.RegisterAsync(new Administrator
             {
                 Email = "admin2@teste.com",
                 Profile = Profile.Admin
@@ -74,55 +74,55 @@ namespace Test.Domain.Services
 
             Assert.AreNotEqual("SenhaForte1", admin.PasswordHash);
             Assert.IsFalse(string.IsNullOrWhiteSpace(admin.PasswordHash));
-            Assert.HasCount(1, service.GetAllAdmins(0));
+            Assert.AreEqual(1, (await service.GetAllAdminsAsync(1, 10)).Total);
         }
 
         [TestMethod]
-        public void Login_ComSenhaCorreta_RetornaAdministrador()
+        public async Task Login_ComSenhaCorreta_RetornaAdministrador()
         {
             var context = CreateDbContext();
             var service = CreateService(context);
-            service.Register(new Administrator
+            await service.RegisterAsync(new Administrator
             {
                 Email = "login@test.com",
                 Profile = Profile.Editor
             }, "SenhaForte1");
 
-            var result = service.Login(new LoginDto { Email = "login@test.com", Senha = "SenhaForte1" });
+            var result = await service.LoginAsync(new LoginDto { Email = "login@test.com", Senha = "SenhaForte1" });
 
             Assert.IsNotNull(result);
             Assert.AreEqual("login@test.com", result.Email);
         }
 
         [TestMethod]
-        public void Login_ComSenhaErrada_Falha()
+        public async Task Login_ComSenhaErrada_Falha()
         {
             var context = CreateDbContext();
             var service = CreateService(context);
-            service.Register(new Administrator
+            await service.RegisterAsync(new Administrator
             {
                 Email = "login@test.com",
                 Profile = Profile.Editor
             }, "SenhaForte1");
 
-            var result = service.Login(new LoginDto { Email = "login@test.com", Senha = "SenhaErrada1" });
+            var result = await service.LoginAsync(new LoginDto { Email = "login@test.com", Senha = "SenhaErrada1" });
 
             Assert.IsNull(result);
         }
 
         [TestMethod]
-        public void Registro_ComEmailDuplicado_EhRecusado()
+        public async Task Registro_ComEmailDuplicado_EhRecusado()
         {
             var context = CreateDbContext();
             var service = CreateService(context);
-            service.Register(new Administrator
+            await service.RegisterAsync(new Administrator
             {
                 Email = "dup@test.com",
                 Profile = Profile.Admin
             }, "SenhaForte1");
 
-            Assert.ThrowsExactly<InvalidOperationException>(() =>
-                service.Register(new Administrator
+            await Assert.ThrowsExactlyAsync<FrotaApi.Domain.Exceptions.ConflitoException>(async () =>
+                await service.RegisterAsync(new Administrator
                 {
                     Email = " DUP@test.com ",
                     Profile = Profile.Editor

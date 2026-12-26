@@ -21,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Api\AutoTrackMinimalApi.csproj" />
+    <ProjectReference Include="..\Api\FrotaApi.csproj" />
   </ItemGroup>
 
 </Project>

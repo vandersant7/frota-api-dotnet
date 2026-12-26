@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
+using FrotaApi.Domain.DTOs.Enuns;
 
-namespace AutoTrackMinimalApi.Domain.DTOs
+namespace FrotaApi.Domain.DTOs
 {
     public record AdministratorCreateDTO
     {

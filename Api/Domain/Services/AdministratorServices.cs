@@ -1,11 +1,12 @@
-using AutoTrackMinimalApi.Domain.DTOs;
-using AutoTrackMinimalApi.Domain.Entity;
-using AutoTrackMinimalApi.Infrastructure.Database;
-using AutoTrackMinimalApi.Infrastructure.Interfaces;
+using FrotaApi.Domain.DTOs;
+using FrotaApi.Domain.Entity;
+using FrotaApi.Domain.Exceptions;
+using FrotaApi.Domain.Interfaces;
+using FrotaApi.Infrastructure.Database;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
-namespace AutoTrackMinimalApi.Domain.Services
+namespace FrotaApi.Domain.Services
 {
     public class AdministratorServices : IAdministratorServices
     {
@@ -18,31 +19,40 @@ namespace AutoTrackMinimalApi.Domain.Services
             _passwordHasher = passwordHasher;
         }
 
-        public Administrator? GetAdminById(int id)
+        public async Task<Administrator?> GetAdminByIdAsync(int id, CancellationToken cancellationToken = default)
         {
-            return _context.Administrators.FirstOrDefault(v => v.Id == id);
+            return await _context.Administrators
+                .AsNoTracking()
+                .FirstOrDefaultAsync(v => v.Id == id, cancellationToken);
         }
 
-        public List<Administrator> GetAllAdmins(int? page)
+        public async Task<PaginaResultado<Administrator>> GetAllAdminsAsync(
+            int pagina, int tamanhoPagina, CancellationToken cancellationToken = default)
         {
-            var query = _context.Administrators.OrderBy(a => a.Id).AsQueryable();
-            const int itensPerPage = 10;
+            var query = _context.Administrators.AsNoTracking().OrderBy(a => a.Id);
+            var total = await query.CountAsync(cancellationToken);
+            var itens = await query
+                .Skip((pagina - 1) * tamanhoPagina)
+                .Take(tamanhoPagina)
+                .ToListAsync(cancellationToken);
 
-            if (page is > 0)
+            return new PaginaResultado<Administrator>
             {
-                query = query.Skip((page.Value - 1) * itensPerPage).Take(itensPerPage);
-            }
-
-            return query.ToList();
+                Itens = itens,
+                Pagina = pagina,
+                TamanhoPagina = tamanhoPagina,
+                Total = total
+            };
         }
 
-        public Administrator? Login(LoginDto loginDto)
+        public async Task<Administrator?> LoginAsync(LoginDto loginDto, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(loginDto.Email) || string.IsNullOrEmpty(loginDto.Senha))
                 return null;
 
             var email = NormalizeEmail(loginDto.Email);
-            var admin = _context.Administrators.FirstOrDefault(a => a.Email == email);
+            var admin = await _context.Administrators
+                .FirstOrDefaultAsync(a => a.Email == email, cancellationToken);
             if (admin is null)
                 return null;
 
@@ -53,13 +63,14 @@ namespace AutoTrackMinimalApi.Domain.Services
             if (result == PasswordVerificationResult.SuccessRehashNeeded)
             {
                 admin.PasswordHash = _passwordHasher.HashPassword(admin, loginDto.Senha);
-                _context.SaveChanges();
+                await _context.SaveChangesAsync(cancellationToken);
             }
 
             return admin;
         }
 
-        public Administrator Register(Administrator administrator, string password)
+        public async Task<Administrator> RegisterAsync(
+            Administrator administrator, string password, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(administrator.Email))
                 throw new ArgumentException("E-mail não pode ser vazio.", nameof(administrator));
@@ -68,20 +79,20 @@ namespace AutoTrackMinimalApi.Domain.Services
 
             administrator.Email = NormalizeEmail(administrator.Email);
 
-            if (_context.Administrators.Any(a => a.Email == administrator.Email))
-                throw new InvalidOperationException("Já existe um administrador com este e-mail.");
+            if (await _context.Administrators.AnyAsync(a => a.Email == administrator.Email, cancellationToken))
+                throw new ConflitoException("Já existe um administrador com este e-mail.");
 
             administrator.PasswordHash = _passwordHasher.HashPassword(administrator, password);
             _context.Administrators.Add(administrator);
 
             try
             {
-                _context.SaveChanges();
+                await _context.SaveChangesAsync(cancellationToken);
             }
             catch (DbUpdateException)
             {
                 // Índice único de e-mail: corrida entre a checagem e a gravação.
-                throw new InvalidOperationException("Já existe um administrador com este e-mail.");
+                throw new ConflitoException("Já existe um administrador com este e-mail.");
             }
 
             return administrator;

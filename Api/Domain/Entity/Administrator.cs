@@ -1,8 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using AutoTrackMinimalApi.Domain.DTOs.Enuns;
+using FrotaApi.Domain.DTOs.Enuns;
 
-namespace AutoTrackMinimalApi.Domain.Entity
+namespace FrotaApi.Domain.Entity
 {
     public class Administrator
     {

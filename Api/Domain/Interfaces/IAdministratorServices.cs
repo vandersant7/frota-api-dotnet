@@ -1,17 +1,17 @@
-using AutoTrackMinimalApi.Domain.DTOs;
-using AutoTrackMinimalApi.Domain.Entity;
+using FrotaApi.Domain.DTOs;
+using FrotaApi.Domain.Entity;
 
-namespace AutoTrackMinimalApi.Infrastructure.Interfaces
+namespace FrotaApi.Domain.Interfaces
 {
     public interface IAdministratorServices
     {
-        Administrator? Login(LoginDto loginDto);
+        Task<Administrator?> LoginAsync(LoginDto loginDto, CancellationToken cancellationToken = default);
 
         // Recebe a senha em texto puro apenas para gerar o hash; ela nunca é persistida.
-        Administrator Register(Administrator administrator, string password);
+        Task<Administrator> RegisterAsync(Administrator administrator, string password, CancellationToken cancellationToken = default);
 
-        List<Administrator> GetAllAdmins(int? page);
+        Task<PaginaResultado<Administrator>> GetAllAdminsAsync(int pagina, int tamanhoPagina, CancellationToken cancellationToken = default);
 
-        Administrator? GetAdminById(int id);
+        Task<Administrator?> GetAdminByIdAsync(int id, CancellationToken cancellationToken = default);
     }
 }

@@ -1,4 +1,4 @@
-using AutoTrackMinimalApi.Domain.Entity;
+using FrotaApi.Domain.Entity;
 
 namespace Test.Domain.Entities
 {
@@ -14,7 +14,8 @@ namespace Test.Domain.Entities
                 Id = 1,
                 Name = "Ford",
                 Model = "Fiesta",
-                YearFabrication = 2020
+                YearFabrication = 2020,
+                Placa = "ABC1D23"
             };
 
             // Act & Assert
@@ -22,6 +23,7 @@ namespace Test.Domain.Entities
             Assert.AreEqual("Ford", vehicle.Name);
             Assert.AreEqual("Fiesta", vehicle.Model);
             Assert.AreEqual(2020, vehicle.YearFabrication);
+            Assert.AreEqual("ABC1D23", vehicle.Placa);
         }
     }
 }

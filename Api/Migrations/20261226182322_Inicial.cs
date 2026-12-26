@@ -3,7 +3,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace AutoTrackMinimalApi.Migrations
+namespace FrotaApi.Migrations
 {
     /// <inheritdoc />
     public partial class Inicial : Migration

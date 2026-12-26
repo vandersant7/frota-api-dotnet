@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
-namespace AutoTrackMinimalApi.Infrastructure.Database
+namespace FrotaApi.Infrastructure.Database
 {
     // Usada somente em tempo de design (dotnet ef). A connection string vem do
     // ambiente; sem ela, usa um alvo local sem senha apenas para gerar migrations.

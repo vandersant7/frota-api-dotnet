@@ -5,8 +5,10 @@ com autenticação JWT, papéis Admin/Editor, Entity Framework Core e PostgreSQL
 
 > Projeto em evolução por etapas. A Etapa 1 (fundação e segurança) trocou o
 > MySQL por PostgreSQL, removeu segredos do repositório e passou a guardar
-> senhas somente como hash. As migrations antigas do MySQL foram substituídas
-> por uma migration inicial nova para PostgreSQL (banco novo, sem migração de dados).
+> senhas somente como hash. A Etapa 2 (organização e contrato) trouxe rotas
+> em pt-BR, placa única do veículo, busca sem acento, paginação com total e
+> erros em ProblemDetails. As migrations antigas do MySQL foram substituídas
+> por migrations novas para PostgreSQL (banco novo, sem migração de dados).
 
 ## Tecnologias
 
@@ -50,11 +52,23 @@ Sem `Jwt__Key` ou sem connection string a aplicação não sobe e informa o que 
 
 ## Endpoints principais
 
-- `POST /administrator/login` — login, retorna JWT (30 minutos)
-- `GET /administrators`, `GET /administrator/{id}`, `POST /administrator` — somente Admin
+Contrato em pt-BR (quebra declarada em relação às rotas antigas em inglês;
+projeto de portfólio, sem consumidores externos conhecidos). Erros seguem
+ProblemDetails (RFC 9457) com mensagens em português.
+
+- `POST /auth/login` — login com `{ email, senha }`, retorna JWT (30 minutos)
+- `GET /administradores?pagina=1&tamanhoPagina=10`, `GET /administradores/{id}`,
+  `POST /administradores` — somente Admin
 - `POST /veiculos` e `DELETE /veiculos/{id}` — somente Admin
 - `PUT /veiculos/{id}` — Admin ou Editor
-- `GET /veiculos`, `GET /veiculos/{id}` — qualquer usuário autenticado
+- `GET /veiculos?busca=termo&pagina=1&tamanhoPagina=10`, `GET /veiculos/{id}` —
+  qualquer usuário autenticado
+
+Veículo: `{ nome, modelo, anoFabricacao, placa }`. A placa é obrigatória e
+única, nos formatos antigo (`ABC1234`) ou Mercosul (`ABC1D23`), gravada
+normalizada (maiúsculas, sem hífen). A busca por nome, modelo ou placa não
+diferencia acento nem caixa. Listagens respondem
+`{ itens, pagina, tamanhoPagina, total }`.
 
 ## Testes
 

@@ -1,4 +1,4 @@
-namespace AutoTrackMinimalApi.Domain.ModelViews
+namespace FrotaApi.Domain.ModelViews
 {
     public struct Home
     {

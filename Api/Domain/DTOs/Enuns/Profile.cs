@@ -1,4 +1,4 @@
-namespace AutoTrackMinimalApi.Domain.DTOs.Enuns
+namespace FrotaApi.Domain.DTOs.Enuns
 {
     public enum Profile
     {
